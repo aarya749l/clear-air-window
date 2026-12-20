@@ -1,0 +1,67 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Clear Air Window - Winter Smog Outdoor & Practice Planner (Winter Hacks 2026)
+
+Globals:
+  Function:
+    Timeout: 20
+    MemorySize: 512
+    Runtime: python3.11
+    Environment:
+      Variables:
+        DYNAMODB_TABLE: !Ref AirQualitySnapshotsTable
+        STRANDS_PROVIDER: auto
+
+Resources:
+  AirQualitySnapshotsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ClearAirSnapshots
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: city
+          AttributeType: S
+        - AttributeName: ground_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: city
+          KeyType: HASH
+        - AttributeName: ground_id
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  ClearAirApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: main.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AirQualitySnapshotsTable
+      Events:
+        RootGet:
+          Type: HttpApi
+          Properties:
+            Path: /
+            Method: GET
+        ProxyApi:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+        ScheduledRefresh:
+          Type: Schedule
+          Properties:
+            Schedule: rate(30 minutes)
+            Description: Periodically refresh winter air quality snapshots into DynamoDB
+            Enabled: true
+
+Outputs:
+  ClearAirApiUrl:
+    Description: Live API Gateway URL for Clear Air Window
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/"
+  DynamoTableName:
+    Description: DynamoDB Table caching ground AQI snapshots
+    Value: !Ref AirQualitySnapshotsTable

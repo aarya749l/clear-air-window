@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.aws-sam/
+backend/local_snapshots.json
+.DS_Store
