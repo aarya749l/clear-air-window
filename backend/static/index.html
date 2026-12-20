@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clear Air Window — Winter Smog Practice Planner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    body { background: #0b1120; color: #e2e8f0; font-family: Inter, system-ui, -apple-system, sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.16); }
+    .badge-go { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.35); }
+    .badge-caution { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.35); }
+    .badge-reschedule { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.35); }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <div class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <!-- Top Header & AWS Telemetry Bar -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-5">
+      <div>
+        <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
+          <span>WeMakeDevs × AWS Winter Hacks</span>
+          <span class="text-slate-600">•</span>
+          <span>Spatial-Temporal AQI Confidence Engine</span>
+        </div>
+        <h1 class="text-3xl font-bold text-white mt-1">Clear Air Window</h1>
+        <p class="text-slate-400 text-sm mt-1">Pick the safest ground & 2-hour practice slot during Indian winter smog—without getting fooled by stale or distant sensors.</p>
+      </div>
+      <div id="awsBadges" class="flex flex-wrap gap-2 text-xs">
+        <span class="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30">AWS Strands Agents</span>
+        <span class="px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/30">AWS SAM / Lambda</span>
+        <span id="ddbBadge" class="px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/30">DynamoDB Cache</span>
+      </div>
+    </header>
+
+    <!-- Controls Bar -->
+    <section class="glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex flex-wrap items-center gap-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">City</label>
+          <select id="citySelect" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+            <option value="mumbai">Mumbai</option>
+            <option value="delhi">Delhi NCR</option>
+            <option value="bengaluru">Bengaluru</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Activity</label>
+          <select id="activitySelect" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+            <option value="cricket">Cricket Practice (2 hrs)</option>
+            <option value="running">Morning Run / Cardio</option>
+            <option value="football">Outdoor Football</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Data Mode (Demo Toggle)</label>
+          <div class="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-0.5">
+            <button id="btnLive" onclick="setMode('live')" class="px-3 py-1.5 text-xs font-medium rounded-md bg-sky-600 text-white">Live Open-Meteo</button>
+            <button id="btnPatchy" onclick="setMode('patchy_smog')" class="px-3 py-1.5 text-xs font-medium rounded-md text-slate-300 hover:text-white">Patchy Smog Stress-Test</button>
+          </div>
+        </div>
+      </div>
+      <div class="text-right">
+        <div id="evalTime" class="text-xs text-slate-400">Loading...</div>
+        <button onclick="loadEvaluation()" class="mt-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700">Refresh Readings</button>
+      </div>
+    </section>
+
+    <!-- Trap Alert Banner (shown when raw AQI would have misled the user) -->
+    <div id="trapBanner" class="hidden rounded-2xl p-4 bg-amber-500/10 border border-amber-400/30 text-amber-200 text-sm flex items-start gap-3">
+      <span class="text-lg">⚠️</span>
+      <div>
+        <div class="font-semibold text-amber-300">Stale / Distant Sensor Trap Caught!</div>
+        <p id="trapText" class="mt-0.5 text-amber-100/90"></p>
+      </div>
+    </div>
+
+    <!-- Top Recommendation Hero -->
+    <section id="heroCard" class="glass rounded-2xl p-6 grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+      <div class="md:col-span-2 space-y-2">
+        <div class="flex items-center gap-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Top Recommended Ground</span>
+          <span id="heroVerdict" class="px-2.5 py-0.5 rounded-full text-xs font-bold badge-go">GO</span>
+        </div>
+        <h2 id="heroGround" class="text-2xl font-bold text-white">—</h2>
+        <p id="heroSub" class="text-sm text-slate-300"></p>
+      </div>
+      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 text-center">
+        <div class="text-xs uppercase tracking-wider text-sky-400 font-semibold">Best 2-Hour Clear Window</div>
+        <div id="heroWindow" class="text-2xl font-extrabold text-white mt-1">—</div>
+        <div id="heroWindowAqi" class="text-xs text-slate-400 mt-1">Forecast avg AQI: —</div>
+      </div>
+    </section>
+
+    <!-- Ground Comparison Cards -->
+    <section>
+      <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">All Grounds Ranked by Effective (Confidence-Adjusted) AQI</h3>
+      <div id="groundsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- Bottom Grid: 24h Inversion Chart + AWS Strands Coach -->
+    <section class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <div class="lg:col-span-3 glass rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-base font-semibold text-white">24-Hour Smog & Winter Inversion Forecast</h3>
+            <p id="chartSubtitle" class="text-xs text-slate-400">Green bars mark the optimal 2-hour Clear Air Window</p>
+          </div>
+        </div>
+        <div class="h-64">
+          <canvas id="aqiChart"></canvas>
+        </div>
+      </div>
+
+      <div class="lg:col-span-2 glass rounded-2xl p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-base font-semibold text-white">Ask Clear Air Coach</h3>
+            <span id="agentEngine" class="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">AWS Strands</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-3">Powered by AWS Strands Agents SDK tool-calling over live confidence scores.</p>
+          <div id="coachOutput" class="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-200 min-h-[150px] max-h-[210px] overflow-y-auto whitespace-pre-line">Ask a question below, e.g. "Should we practice at 7 AM or wait until afternoon?"</div>
+        </div>
+        <form id="coachForm" class="mt-3 flex gap-2" onsubmit="askCoach(event)">
+          <input id="coachInput" type="text" placeholder="Ask about grounds, timing, or smog..." value="Should we practice at 7 AM or wait for a clearer window?" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500" />
+          <button type="submit" id="coachBtn" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white">Ask</button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let currentMode = 'live';
+    let aqiChart = null;
+
+    function badgeClass(verdict) {
+      if (verdict === 'GO') return 'badge-go';
+      if (verdict === 'CAUTION') return 'badge-caution';
+      return 'badge-reschedule';
+    }
+
+    function setMode(mode) {
+      currentMode = mode;
+      document.getElementById('btnLive').className = mode === 'live'
+        ? 'px-3 py-1.5 text-xs font-medium rounded-md bg-sky-600 text-white'
+        : 'px-3 py-1.5 text-xs font-medium rounded-md text-slate-300 hover:text-white';
+      document.getElementById('btnPatchy').className = mode === 'patchy_smog'
+        ? 'px-3 py-1.5 text-xs font-medium rounded-md bg-amber-600 text-white'
+        : 'px-3 py-1.5 text-xs font-medium rounded-md text-slate-300 hover:text-white';
+      loadEvaluation();
+    }
+
+    async function loadEvaluation() {
+      const city = document.getElementById('citySelect').value;
+      const activity = document.getElementById('activitySelect').value;
+      const res = await fetch(`/api/evaluate?city=${city}&activity=${activity}&mode=${currentMode}`);
+      const data = await res.json();
+
+      document.getElementById('evalTime').textContent = `Updated ${data.evaluated_at_ist} • ${data.grounds[0].data_source}`;
+      if (data.aws_cache && data.aws_cache.backend) {
+        document.getElementById('ddbBadge').textContent = data.aws_cache.backend;
+      }
+
+      const trapBanner = document.getElementById('trapBanner');
+      if (data.trap_caught) {
+        trapBanner.classList.remove('hidden');
+        document.getElementById('trapText').textContent = data.trap_caught;
+      } else {
+        trapBanner.classList.add('hidden');
+      }
+
+      const rec = data.recommended;
+      document.getElementById('heroGround').textContent = `${rec.name} (${rec.area})`;
+      const verdictEl = document.getElementById('heroVerdict');
+      verdictEl.textContent = rec.verdict;
+      verdictEl.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${badgeClass(rec.verdict)}`;
+      document.getElementById('heroSub').textContent =
+        `Effective AQI ${rec.effective_aqi} (Raw ${rec.observed_aqi} + ${rec.uncertainty_penalty} penalty) • ${rec.confidence_score}% confidence (${rec.station_name}, ${rec.distance_km} km away, ${rec.age_label}).`;
+      document.getElementById('heroWindow').textContent = `${rec.best_window.start_label} – ${rec.best_window.end_label} IST`;
+      document.getElementById('heroWindowAqi').textContent = `Forecast avg AQI: ${rec.best_window.avg_aqi}`;
+
+      const grid = document.getElementById('groundsGrid');
+      grid.innerHTML = data.grounds.map((g, idx) => {
+        const confColor = g.confidence_score >= 75 ? 'bg-emerald-400' : g.confidence_score >= 45 ? 'bg-amber-400' : 'bg-rose-400';
+        return `
+          <div class="glass rounded-2xl p-5 ${idx === 0 ? 'ring-1 ring-sky-400/50' : ''}">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold text-slate-400">#${idx + 1}</span>
+                  <h4 class="font-bold text-white">${g.name}</h4>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">${g.area} • ${g.station_name}</p>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${badgeClass(g.verdict)}">${g.verdict}</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 mt-4 text-center">
+              <div class="bg-slate-900/80 rounded-lg p-2.5">
+                <div class="text-[11px] text-slate-400">Raw AQI</div>
+                <div class="text-lg font-bold text-slate-200">${g.observed_aqi}</div>
+              </div>
+              <div class="bg-slate-900/80 rounded-lg p-2.5 border border-slate-700/80">
+                <div class="text-[11px] text-sky-400">Effective AQI</div>
+                <div class="text-lg font-extrabold text-white">${g.effective_aqi}</div>
+              </div>
+              <div class="bg-slate-900/80 rounded-lg p-2.5">
+                <div class="text-[11px] text-slate-400">Uncertainty</div>
+                <div class="text-lg font-bold text-amber-300">+${g.uncertainty_penalty}</div>
+              </div>
+            </div>
+
+            <div class="mt-4">
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-400">Station Confidence (${g.confidence_band})</span>
+                <span class="font-semibold text-white">${g.confidence_score}%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full ${confColor}" style="width: ${g.confidence_score}%"></div>
+              </div>
+              <div class="flex justify-between text-[11px] text-slate-400 mt-2">
+                <span>📍 ${g.distance_km} km from ground</span>
+                <span>🕒 Updated ${g.age_label}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      renderChart(rec);
+    }
+
+    function renderChart(ground) {
+      const slots = ground.best_window.slots || [];
+      const labels = slots.map(s => `${String(s.hour).padStart(2, '0')}:00`);
+      const values = slots.map(s => s.aqi);
+      const bestIdx = ground.best_window.best_start_index ?? -1;
+      const colors = slots.map((_, i) => (i === bestIdx || i === bestIdx + 1) ? '#34d399' : '#38bdf8');
+
+      document.getElementById('chartSubtitle').textContent =
+        `${ground.name} • Best 2-hour window highlighted in green (${ground.best_window.start_label}–${ground.best_window.end_label} IST)`;
+
+      const ctx = document.getElementById('aqiChart').getContext('2d');
+      if (aqiChart) aqiChart.destroy();
+      aqiChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{ label: 'Hourly US AQI', data: values, backgroundColor: colors, borderRadius: 4 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', maxTicksLimit: 12 }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } }
+          }
+        }
+      });
+    }
+
+    async function askCoach(e) {
+      e.preventDefault();
+      const btn = document.getElementById('coachBtn');
+      const out = document.getElementById('coachOutput');
+      btn.disabled = true;
+      btn.textContent = '...';
+      out.textContent = 'Running AWS Strands Agent tools...';
+      try {
+        const res = await fetch('/api/coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            city: document.getElementById('citySelect').value,
+            activity: document.getElementById('activitySelect').value,
+            mode: currentMode,
+            question: document.getElementById('coachInput').value
+          })
+        });
+        const data = await res.json();
+        document.getElementById('agentEngine').textContent = data.engine;
+        out.textContent = data.answer;
+      } catch (err) {
+        out.textContent = 'Error contacting coach API. Make sure uvicorn is running.';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Ask';
+      }
+    }
+
+    document.getElementById('citySelect').addEventListener('change', loadEvaluation);
+    document.getElementById('activitySelect').addEventListener('change', loadEvaluation);
+    loadEvaluation();
+  </script>
+</body>
+</html>
