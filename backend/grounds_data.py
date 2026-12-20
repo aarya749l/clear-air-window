@@ -49,6 +49,17 @@ CITIES = {
                 "station_lon": 72.8633,
                 "patchy_override": {"aqi": 118, "pm25": 42.1, "age_minutes": 275, "distance_km": 8.9},
             },
+            {
+                "id": "frcrce-bandstand",
+                "name": "FRCRCE / Bandstand Turf",
+                "area": "Bandra West (Campus)",
+                "lat": 19.0443,
+                "lon": 72.8204,
+                "station_name": "MPCB Bandra Coastal Station",
+                "station_lat": 19.0510,
+                "station_lon": 72.8290,
+                "patchy_override": {"aqi": 131, "pm25": 48.6, "age_minutes": 11, "distance_km": 1.1},
+            },
         ],
     },
     "delhi": {
